@@ -1,4 +1,5 @@
 import argparse
+import csv
 from pathlib import Path
 import numpy as np
 import matplotlib.pyplot as plt
@@ -17,8 +18,35 @@ GROUPS = {"Provided scenarios": Path("scenarios"), "Custom scenarios": Path("sce
 groups = {g: [p.stem for p in sorted(d.glob("*.json"))] for g, d in GROUPS.items()}
 scenarios = {p.stem: load_scenario(p) for d in GROUPS.values() for p in sorted(d.glob("*.json"))}
 
-def run_seeds(sc, trials):
-    """Run `trials` seeds of one scenario with the current est.system settings."""
+SETTINGS = ["filter", "scenario", "q_scale", "ukf_alpha", "ukf_kappa", "pf_particles"]
+FIELDS = SETTINGS + ["trial", "sim_seed", "success", "diverged", "steps", "rmse", "rmse_vel",
+                     "rmse_omega", "mean_nis", "n_meas"]
+csv_out = None  # open CSV file while simulating
+saved = None    # {settings: [results]} when replotting with --from-csv
+
+def current_settings(name):
+    s = est.system
+    q_scale = round(float(np.sqrt(s.Q[0, 0] / Q_nominal[0, 0])), 6)
+    return (s.filter, name, q_scale, float(s.ukf_alpha), float(s.ukf_kappa), int(s.pf_particles))
+
+def load_csv(path):
+    data = {}
+    with open(path, newline="") as fh:
+        for row in csv.DictReader(fh):
+            key = (row["filter"], row["scenario"], float(row["q_scale"]), float(row["ukf_alpha"]),
+                   float(row["ukf_kappa"]), int(row["pf_particles"]))
+            data.setdefault(key, []).append(dict(
+                success=row["success"] == "1", steps=int(row["steps"]), rmse=float(row["rmse"]),
+                mean_nis=float(row["mean_nis"]), n_meas=int(row["n_meas"])))
+    return data
+
+def run_seeds(name, trials):
+    """Run `trials` seeds of one scenario with the current est.system settings, saving each
+    trial to the CSV (or look them up when replotting from one)."""
+    key = current_settings(name)
+    if saved is not None:
+        return saved[key]
+    sc = scenarios[name]
     results = []
     for k in range(trials):
         np.random.seed(k)
@@ -27,12 +55,19 @@ def run_seeds(sc, trials):
             out = est.estimate(obs, ctx)
             last["ctx"] = out[1]
             return out
+        sim_seed = sc["simulation"]["seed"] + k
         try:
-            r = run_trial(sc, estimate, sc["simulation"]["seed"] + k)
+            r = run_trial(sc, estimate, sim_seed)
         except (ValueError, np.linalg.LinAlgError):  # estimate went NaN/Inf -> count as failure
-            r = {"success": False, "steps": sc["simulation"]["max_steps"], "rmse": np.inf}
-        r["nis"] = nis_values(last.get("ctx"))
+            r = {"success": False, "steps": sc["simulation"]["max_steps"], "rmse": np.inf,
+                 "rmse_vel": np.inf, "rmse_omega": np.inf}
+        nis = nis_values(last.get("ctx"))
+        r["mean_nis"], r["n_meas"] = float(nis.mean()) if len(nis) else np.nan, len(nis)
         results.append(r)
+        csv.DictWriter(csv_out, FIELDS, extrasaction="ignore").writerow(
+            {**r, **dict(zip(SETTINGS, key)), "trial": k, "sim_seed": sim_seed,
+             "success": int(r["success"]), "diverged": int(not np.isfinite(r["rmse"]))})
+    csv_out.flush()
     return results
 
 def nis_values(ctx):
@@ -42,22 +77,25 @@ def nis_values(ctx):
     return np.array([float(np.atleast_1d(nu) @ np.linalg.solve(np.atleast_2d(S), np.atleast_1d(nu)))
                      for nu, S in zip(ctx["nus"], ctx["Ss"]) if nu is not None])
 
-def evaluate(sc, trials=TRIALS):
+def evaluate(name, trials=TRIALS):
     """Returns (successes, mean steps, median RMSE)."""
-    results = run_seeds(sc, trials)
+    results = run_seeds(name, trials)
     return (sum(r["success"] for r in results),
             np.mean([r["steps"] for r in results]),
             np.nanmedian([r["rmse"] for r in results]))
 
-def q_sweep(trials):
-    print(f"{'Q scale':>7}  {'scenario':<22} {'success':>8} {'steps':>7} {'RMSE':>6}")
-    for s in Q_SCALES:
-        est.system.Q = s**2 * Q_nominal
-        rows = [evaluate(sc, trials) for sc in scenarios.values()]
-        for name, (ok, steps, rmse) in zip(scenarios, rows):
-            print(f"{s:>7}  {name:<22} {ok:>5}/{trials} {steps:>7.1f} {rmse:>6.2f}")
-        ok, steps, rmse = np.array(rows).T
-        print(f"{s:>7}  {'ALL':<22} {int(ok.sum()):>4}/{trials*len(rows)} {steps.mean():>7.1f} {rmse.mean():>6.2f}\n")
+def q_sweep(trials, filters):
+    print(f"{'filter':<6} {'Q scale':>7}  {'scenario':<22} {'success':>8} {'steps':>7} {'RMSE':>6}")
+    for filt in filters:
+        est.system.filter = filt
+        for s in Q_SCALES:
+            est.system.Q = s**2 * Q_nominal
+            rows = [evaluate(name, trials) for name in scenarios]
+            for name, (ok, steps, rmse) in zip(scenarios, rows):
+                print(f"{filt:<6} {s:>7}  {name:<22} {ok:>5}/{trials} {steps:>7.1f} {rmse:>6.2f}")
+            ok, steps, rmse = np.array(rows).T
+            # median over scenarios: one diverged EKF/UKF scenario would swamp a mean
+            print(f"{filt:<6} {s:>7}  {'ALL':<22} {int(ok.sum()):>4}/{trials*len(rows)} {steps.mean():>7.1f} {np.median(rmse):>6.2f}\n")
     est.system.Q = Q_nominal
 
 def filter_compare(trials, filters, out, nis_out):
@@ -66,38 +104,37 @@ def filter_compare(trials, filters, out, nis_out):
     print(f"{'filter':<6} {'scenario':<22} {'success':>8} {'steps':>7} {'RMSE med':>9} {'NIS med':>8}")
     for filt in filters:
         est.system.filter = filt
-        for name, sc in scenarios.items():
-            res = run_seeds(sc, trials)
+        for name in scenarios:
+            res = run_seeds(name, trials)
             r = np.array([x["rmse"] for x in res], dtype=float)
-            rmse[filt, name] = r[np.isfinite(r)]  # diverged trials are dropped from the box
-            m = np.array([x["nis"].mean() if len(x["nis"]) else np.nan for x in res])
-            nis[filt, name] = m[np.isfinite(m)]
-            n_meas += [len(x["nis"]) for x in res if len(x["nis"])]
+            rmse[filt, name] = r[np.isfinite(r)]  # NaN/Inf (incomplete) trials are excluded from both plots
+            m = np.array([x["mean_nis"] for x in res])
+            nis[filt, name] = m[np.isfinite(r) & np.isfinite(m)]
+            n_meas += [x["n_meas"] for x in res if x["n_meas"]]
             ok = sum(x["success"] for x in res)
             print(f"{filt:<6} {name:<22} {ok:>5}/{trials} {np.mean([x['steps'] for x in res]):>7.1f} "
                   f"{np.median(r):>9.2f} {np.nanmedian(m):>8.2f}  ({len(r) - len(rmse[filt, name])} diverged)")
 
     boxplot_rows(rmse, filters, out, ylabel="Position RMSE per trial [m] (log scale)",
-                 title=f"RMSE by filter and scenario ({trials} seeds each", ymax=1e3, unit=" m")
+                 title="RMSE by filter and scenario", ymax=1e3)
 
     # A consistent filter has E[NIS] = 1 (scalar range measurement). The mean of n NIS values
     # then lies in chi2_n/n's 95% interval; n varies per trial, so use the median n for the band.
     n = int(np.median(n_meas))
     band = (chi2.ppf(0.025, n) / n, chi2.ppf(0.975, n) / n)
     boxplot_rows(nis, filters, nis_out, ylabel="Mean NIS per trial (log scale)",
-                 title=f"NIS by filter and scenario ({trials} seeds each; band = 95% for n={n}",
+                 title="NIS by filter and scenario",
                  ymax=1e4, ref=1.0, band=band)
     plt.show()
 
-def boxplot_rows(data, filters, out, ylabel, title, ymax, unit="", ref=None, band=None):
-    """Grouped box plot: one row per scenario group, one box per filter."""
+def boxplot_rows(data, filters, out, ylabel, title, ymax, ref=None, band=None):
+    """Grouped box plot: one panel per scenario group side by side, one box per filter."""
     width = 0.8 / len(filters)
-    off = sum((v > ymax).sum() for v in data.values())
     ymin = 0.7 * min(v[v > 0].min() for v in data.values() if (v > 0).any())
     ncols = max(len(n) for n in groups.values())
-    fig, axes = plt.subplots(len(groups), 1, figsize=(max(8, 1.6 * ncols), 4.5 * len(groups)),
+    fig, axes = plt.subplots(1, len(groups), figsize=(max(8, 1.6 * ncols) * len(groups), 5),
                              sharey=True, squeeze=False)
-    for ax, (group, names) in zip(axes[:, 0], groups.items()):
+    for ax, (group, names) in zip(axes[0], groups.items()):
         if band is not None:
             ax.axhspan(*band, color="#e5e5e5", zorder=0)
         if ref is not None:
@@ -111,19 +148,25 @@ def boxplot_rows(data, filters, out, ylabel, title, ymax, unit="", ref=None, ban
                        whiskerprops=dict(color="#666666"), capprops=dict(color="#666666"),
                        flierprops=dict(marker="o", markersize=3, markerfacecolor=COLORS[filt],
                                        markeredgecolor="none", alpha=0.6))
+            for x, n in zip(pos, names):  # pin off-scale trials to the top edge, labelled with their count
+                if count := int((data[filt, n] > ymax).sum()):
+                    ax.plot(x, ymax, "^", color=COLORS[filt], markeredgecolor="#191919",
+                            markersize=8, clip_on=False, zorder=5)
+                    ax.annotate(str(count), (x, ymax), xytext=(0, 6), textcoords="offset points",
+                                ha="center", fontsize=9, annotation_clip=False)
             ax.plot([], [], "s", color=COLORS[filt], markersize=10, label=filt.upper())
         ax.set_xticks(np.arange(len(names)), names, rotation=20, ha="right")
-        ax.set_xlim(-0.5, ncols - 0.5)  # same box widths in both rows
+        ax.set_xlim(-0.5, ncols - 0.5)  # same box widths in both panels
         ax.set_yscale("log")
         ax.set_ylim(ymin, ymax)
-        ax.set_ylabel(ylabel)
-        ax.set_title(group)
+        ax.set_title(group, pad=20)
         ax.grid(axis="y", color="#e5e5e5", linewidth=0.8)
         ax.set_axisbelow(True)
         for s in ("top", "right"):
             ax.spines[s].set_visible(False)
+    axes[0, 0].set_ylabel(ylabel)
     axes[0, 0].legend(frameon=False, ncols=len(filters), loc="upper left")
-    fig.suptitle(title + (f"; {off} trials above {ymax:g}{unit} not shown" if off else "") + ")")
+    fig.suptitle(title)
     fig.tight_layout()
     fig.savefig(out, dpi=150)
     print(f"saved {out}")
@@ -134,7 +177,7 @@ PF_PARTICLES = [500, 1000, 2000, 5000, 10000, 20000]
 
 def pooled(trials):
     """Run every scenario with the current est.system settings; pool per-trial results."""
-    res = [r for sc in scenarios.values() for r in run_seeds(sc, trials)]
+    res = [r for name in scenarios for r in run_seeds(name, trials)]
     rm = np.array([r["rmse"] for r in res], dtype=float)
     return dict(rmse=np.where(np.isfinite(rm), rm, np.nan), ok=sum(r["success"] for r in res),
                 steps=np.mean([r["steps"] for r in res]), diverged=int(np.sum(~np.isfinite(rm))), n=len(res))
@@ -204,9 +247,19 @@ if __name__ == "__main__":
     ap.add_argument("-o", "--out", default="rmse_boxplot.png")
     ap.add_argument("--nis-out", default="nis_boxplot.png")
     ap.add_argument("--sweep-out", default="param_sweep.png")
+    ap.add_argument("--from-csv", help="redraw tables/figures from a saved CSV instead of simulating")
     args = ap.parse_args()
+    if args.from_csv:
+        saved = load_csv(args.from_csv)
+        args.trials = len(next(iter(saved.values())))
+        args.filters = [f for f in args.filters if any(key[0] == f for key in saved)]
+    else:
+        Path("results").mkdir(exist_ok=True)
+        # "x": never overwrite saved results; move or delete the old file to rerun
+        csv_out = open(f"results/{args.mode}_n{args.trials}.csv", "x", newline="")
+        csv.DictWriter(csv_out, FIELDS).writeheader()
     if args.mode == "q":
-        q_sweep(args.trials)
+        q_sweep(args.trials, args.filters)
     elif args.mode == "sweep":
         param_sweep(args.trials, args.filters, args.sweep_out)
     else:
