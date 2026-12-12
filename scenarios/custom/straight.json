@@ -1,0 +1,38 @@
+{
+  "description": "Long straight run with omega ~ 0 to stress the CT model's small-omega limit. Process noise at the lower bounds keeps the truth straight, a tight omega prior keeps omega_hat small, and initial_offset forces a step-0 prediction with exactly omega = 0. Sensors are staggered on both sides and polled round robin so the mirror ambiguity doesn't confound the dynamics test.",
+
+  "robot": {
+    "initial_state": [5.0, 5.0, 0.0, 2.0, 0.0],
+    "initial_estimate": [5.0, 5.0, 0.0, 2.0, 0.0],
+    "initial_estimate_std": [2.0, 2.0, 0.5, 0.5, 0.02],
+    "max_turn_rate": 1.0,
+    "process_noise_std": [0.01, 0.01, 0.01]
+  },
+
+  "objective": {
+    "position": [5.0, 85.0],
+    "tolerance": 2.0
+  },
+
+  "simulation": {
+    "dt": 0.5,
+    "max_steps": 500,
+    "seed": 7,
+    "initial_offset": 0.5
+  },
+
+  "sensors": [
+    {"id": "A", "position": [-3.0, 10.0]},
+    {"id": "B", "position": [13.0, 25.0]},
+    {"id": "C", "position": [-3.0, 40.0]},
+    {"id": "D", "position": [13.0, 55.0]},
+    {"id": "E", "position": [-3.0, 70.0]},
+    {"id": "F", "position": [13.0, 85.0]}
+  ],
+
+  "sensor_model": {
+    "range_noise_std": 0.5,
+    "max_range": 20.0,
+    "selection": "round_robin"
+  }
+}

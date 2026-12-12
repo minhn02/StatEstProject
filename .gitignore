@@ -1,0 +1,20 @@
+# Python / uv
+__pycache__/
+*.py[cod]
+.venv/
+
+# Scratch work and harness output
+temporary_files/
+plots/
+
+# OS / editor
+.DS_Store
+.vscode/
+.idea/
+
+# LaTeX build files
+*.aux
+*.fdb_latexmk
+*.fls
+*.log
+*.synctex.gz

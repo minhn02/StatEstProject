@@ -1,0 +1,179 @@
+\documentclass[11pt]{article}
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath, amssymb, bm}
+
+\newcommand{\x}{\bm{x}}
+\newcommand{\vv}{\bm{v}}
+\newcommand{\xb}{\bar{\bm{x}}}
+\newcommand{\xh}{\hat{\bm{x}}}
+\newcommand{\dt}{\Delta t}
+
+\title{Working Notes}
+\date{}
+
+\begin{document}
+\maketitle
+
+\section{Dynamics Model Derivation}
+
+Let
+\[
+  \x = \begin{bmatrix} x & y & \dot x & \dot y & \omega \end{bmatrix}^\top,
+  \qquad
+  \vv = \begin{bmatrix} v_{\ddot{x}} & v_{\ddot{y}} & v_{\dot{\omega}} \end{bmatrix}^\top .
+\]
+The dynamics are
+\[
+  \dot\x = f_c(\x) + D\vv,
+  \qquad
+  f_c(\x) = \begin{bmatrix} \dot x \\ \dot y \\ -\omega \dot y \\ \omega \dot x \\ 0 \end{bmatrix},
+  \qquad
+  D = \begin{bmatrix} 0_{2\times 3} \\ I_3 \end{bmatrix}.
+\]
+The Jacobian is
+\[
+  A(\x) = \frac{\partial f_c}{\partial \x} =
+  \begin{bmatrix}
+    0 & 0 & 1 & 0 & 0 \\
+    0 & 0 & 0 & 1 & 0 \\
+    0 & 0 & 0 & -\omega & -\dot y \\
+    0 & 0 & \omega & 0 & \dot x \\
+    0 & 0 & 0 & 0 & 0
+  \end{bmatrix}.
+\]
+With $\vv = 0$, we can examine each block of the dynamics as
+\[
+  \frac{d}{dt}\begin{bmatrix} x \\ y \end{bmatrix} = \begin{bmatrix} \dot x \\ \dot y \end{bmatrix},
+  \qquad
+  \frac{d}{dt}\begin{bmatrix} \dot x \\ \dot y \end{bmatrix}
+    = \omega J \begin{bmatrix} \dot x \\ \dot y \end{bmatrix},
+  \quad J = \begin{bmatrix} 0 & -1 \\ 1 & 0 \end{bmatrix},
+  \qquad
+  \dot\omega = 0 .
+\]
+Let $[x_0,\ y_0,\ \dot x_0,\ \dot y_0,\ \omega]^\top$ be the state at the start of the
+interval (after the control update).
+
+\paragraph{Velocity Update}
+Observe that
+\[
+  \frac{d^2 \dot x}{dt^2} = -\omega\,\frac{d\dot y}{dt} = -\omega^2\,\dot x,
+\]
+which is the harmonic motion in HW4.8. Indeed, computing the STM of these states results in:
+\[
+  \begin{bmatrix} \dot x(t) \\ \dot y(t) \end{bmatrix}
+  = e^{\omega J t}\begin{bmatrix} \dot x_0 \\ \dot y_0 \end{bmatrix}
+  = R(\omega t)\begin{bmatrix} \dot x_0 \\ \dot y_0 \end{bmatrix},
+  \qquad
+  R(\theta) = \begin{bmatrix} \cos\theta & -\sin\theta \\ \sin\theta & \cos\theta \end{bmatrix}.
+\]
+
+\paragraph{Position Update}
+Integrating the derived velocity:
+\[
+  \begin{bmatrix} x(\dt) \\ y(\dt) \end{bmatrix}
+  = \begin{bmatrix} x_0 \\ y_0 \end{bmatrix}
+  + \left(\int_0^{\dt} R(\omega\tau)\,d\tau\right)\begin{bmatrix} \dot x_0 \\ \dot y_0 \end{bmatrix},
+\]
+\[
+  \int_0^{\dt}\cos\omega\tau\,d\tau = \frac{\sin\omega\dt}{\omega},
+  \qquad
+  \int_0^{\dt}\sin\omega\tau\,d\tau = \frac{1-\cos\omega\dt}{\omega},
+\]
+so, writing $\theta = \omega\dt$,
+\[
+  \int_0^{\dt} R(\omega\tau)\,d\tau
+  = \frac{1}{\omega}\begin{bmatrix} \sin\theta & -(1-\cos\theta) \\ 1-\cos\theta & \sin\theta \end{bmatrix}.
+\]
+\paragraph{Discrete Dynamics Model}
+To update the dynamics over one interval, with $\dt_k = t_k - t_{k-1}$, define $f$ s.t.
+\[
+  \x(k) = f\big(\x(k-1), \vv(k-1), \dt_k\big),
+\]
+which has the noiseless form:
+\[
+  f(\x, \bm 0, \dt) =
+  \begin{bmatrix}
+    x + \dfrac{\sin(\omega\dt)}{\omega}\dot x - \dfrac{1-\cos(\omega\dt)}{\omega}\dot y \\[2mm]
+    y + \dfrac{1-\cos(\omega\dt)}{\omega}\dot x + \dfrac{\sin(\omega\dt)}{\omega}\dot y \\[2mm]
+    \dot x\cos(\omega\dt) - \dot y\sin(\omega\dt) \\
+    \dot x\sin(\omega\dt) + \dot y\cos(\omega\dt) \\
+    \omega
+  \end{bmatrix}.
+\]
+
+\paragraph{STM and PNTM}
+Linearize $f$ about the trajectory $\xb(t)$ that starts from $\xb(t_{k-1})$
+with $\vv = \bm 0$:
+\[
+  F(t_k, t_{k-1}) = \left.\frac{\partial{f}}{\partial \x}\right|_{\xb(t_{k-1}),\,\vv=\bm 0},
+  \qquad
+  \Gamma(t_k, t_{k-1}) = \left.\frac{\partial{f}}{\partial \vv}\right|_{\xb(t_{k-1}),\,\vv=\bm 0}.
+\]
+We know that
+\begin{align*}
+  \frac{d}{dt}F(t, t_{k-1}) &= A(\xb(t))\,F(t, t_{k-1}), & F(t_{k-1}, t_{k-1}) &= I_5, \\
+  \frac{d}{dt}\Gamma(t, t_{k-1}) &= A(\xb(t))\,\Gamma(t, t_{k-1}) + D, & \Gamma(t_{k-1}, t_{k-1}) &= 0_{5\times 3}.
+\end{align*}
+
+We can also get $\Gamma$ from $F$ with:
+\[
+  \Gamma(t_k, t_{k-1}) = \int_{t_{k-1}}^{t_k} F(t_k, \tau)\,D\,d\tau .
+\]
+
+\subsection{State transition matrix}
+
+Let $\theta = \omega\dt$ as above, and $\dot x$, $\dot y$, $\omega$ be evaluated at $\xb(t_{k-1})$. Evaluating the partials results in:
+\[
+  F(t_k, t_{k-1}) =
+  \begin{bmatrix}
+    1 & 0 & \dfrac{\sin\theta}{\omega} & -\dfrac{1-\cos\theta}{\omega} & F_{x\omega} \\[2mm]
+    0 & 1 & \dfrac{1-\cos\theta}{\omega} & \dfrac{\sin\theta}{\omega} & F_{y\omega} \\[2mm]
+    0 & 0 & \cos\theta & -\sin\theta & -\dt\,(\dot x\sin\theta + \dot y\cos\theta) \\
+    0 & 0 & \sin\theta & \cos\theta & \dt\,(\dot x\cos\theta - \dot y\sin\theta) \\
+    0 & 0 & 0 & 0 & 1
+  \end{bmatrix},
+\]
+\begin{align*}
+  F_{x\omega} &= \frac{\theta(\dot x\cos\theta - \dot y\sin\theta) - \dot x\sin\theta
+                 + \dot y(1-\cos\theta)}{\omega^2}, \\
+  F_{y\omega} &= \frac{\theta(\dot x\sin\theta + \dot y\cos\theta) - \dot x(1-\cos\theta)
+                 - \dot y\sin\theta}{\omega^2}.
+\end{align*}
+
+\subsection{Process noise transition matrix}
+
+Evaluating the integral:
+\[
+  \Gamma(t_k, t_{k-1}) =
+  \begin{bmatrix}
+    \dfrac{1-\cos\theta}{\omega^2} & -\dfrac{\theta-\sin\theta}{\omega^2} & \Gamma_{x\omega} \\[2mm]
+    \dfrac{\theta-\sin\theta}{\omega^2} & \dfrac{1-\cos\theta}{\omega^2} & \Gamma_{y\omega} \\[2mm]
+    \dfrac{\sin\theta}{\omega} & -\dfrac{1-\cos\theta}{\omega} & -\dfrac{\dt^2}{2}(\dot x\sin\theta + \dot y\cos\theta) \\[2mm]
+    \dfrac{1-\cos\theta}{\omega} & \dfrac{\sin\theta}{\omega} & \dfrac{\dt^2}{2}(\dot x\cos\theta - \dot y\sin\theta) \\[1mm]
+    0 & 0 & \dt
+  \end{bmatrix},
+\]
+\begin{align*}
+  \Gamma_{x\omega} &= \frac{\tfrac{\theta^2}{2}(\dot x\cos\theta - \dot y\sin\theta)
+                     - \theta(\dot x\sin\theta + \dot y\cos\theta)
+                     + \dot x(1-\cos\theta) + \dot y\sin\theta}{\omega^3}, \\
+  \Gamma_{y\omega} &= \frac{\tfrac{\theta^2}{2}(\dot x\sin\theta + \dot y\cos\theta)
+                     + \theta(\dot x\cos\theta - \dot y\sin\theta)
+                     - \dot x\sin\theta + \dot y(1-\cos\theta)}{\omega^3}.
+\end{align*}
+
+\section{Measurement Model}
+\[
+  h(x_k;o) = \sqrt{(x_k - o_x)^2 + (y_k - o_y)^2}
+\]
+
+let $\rho_k = \sqrt{(x_k - o_x)^2 + (y_k - o_y)^2}$, then:
+\begin{align*}
+  \frac{\partial h}{\partial x_k} &= \frac{x_k - o_x}{\sqrt{(x_k - o_x)^2 + (y_k - o_y)^2}} = \frac{x_k - o_x}{\rho_k} \\
+  \frac{\partial h}{\partial y_k} &= \frac{y_k - o_y}{\rho_k}
+\end{align*}
+\[
+  \mathcal{H}_k(\x) = \begin{bmatrix} \dfrac{x_k - o_x}{\rho_k} & \dfrac{y_k - o_y}{r_k} & 0 & \cdots & 0 \end{bmatrix}
+\]
+\end{document}

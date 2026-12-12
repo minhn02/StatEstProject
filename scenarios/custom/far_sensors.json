@@ -1,0 +1,35 @@
+{
+  "description": "Four sensors around the map, the NEAREST sensor reports every step, unlimited range.",
+
+  "robot": {
+    "initial_state": [5.0, 5.0, 2.0, 0.0, 0.0],
+    "initial_estimate": [6.0, 4.0, 1.8, 0.3, 0.0],
+    "initial_estimate_std": [2.0, 2.0, 0.5, 0.5, 0.1],
+    "max_turn_rate": 1.0,
+    "process_noise_std": [0.05, 0.05, 0.02]
+  },
+
+  "objective": {
+    "position": [45.0, 45.0],
+    "tolerance": 2.0
+  },
+
+  "simulation": {
+    "dt": 0.5,
+    "max_steps": 500,
+    "seed": 42
+  },
+
+  "sensors": [
+    {"id": "S1", "position": [0.0, 0.0]},
+    {"id": "S2", "position": [100.0, 0.0]},
+    {"id": "S3", "position": [50.0, 100.0]},
+    {"id": "S4", "position": [0.0, 80.0]}
+  ],
+
+  "sensor_model": {
+    "range_noise_std": 0.5,
+    "max_range": null,
+    "selection": "nearest"
+  }
+}
