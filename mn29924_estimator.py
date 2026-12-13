@@ -213,8 +213,7 @@ def ukf(observation, context, system:SystemInfo):
     if measurement is not None:
         z, o = measurement["range"], measurement["sensor_position"]
         R = np.array([[measurement["range_noise_std"]**2]])
-        zbar, S, Pxz = unscented_transform(x, P, R, lambda xi, w: h(xi, o) + w,
-                                           alpha=system.ukf_alpha, kappa=system.ukf_kappa)
+        zbar, S, Pxz = unscented_transform(x, P, R, lambda xi, w: h(xi, o) + w, alpha=system.ukf_alpha, kappa=system.ukf_kappa)
         nu = z - zbar
         W = Pxz @ np.linalg.inv(S)
         x = x + W @ nu
@@ -223,7 +222,7 @@ def ukf(observation, context, system:SystemInfo):
     return x, P, nu, S
 
 ### Particle Filter ###
-np.random.seed(42)
+np.random.seed(42) # default rng seed
 def pf(observation, context, system:SystemInfo, r_floor=0.1):
     num_particles = system.pf_particles
     F, Gamma, D, H, Q = system.F, system.Gamma, system.D, system.H, system.Q
