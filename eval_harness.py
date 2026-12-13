@@ -14,7 +14,7 @@ FILTERS = ["ekf", "ukf", "pf"]
 COLORS = {"ekf": "#257de0", "ukf": "#f47230", "pf": "#00b894"}
 
 Q_nominal = est.system.Q.copy()
-GROUPS = {"Provided scenarios": Path("scenarios"), "Custom scenarios": Path("scenarios/custom")}
+GROUPS = {"Provided": Path("scenarios"), "Custom": Path("scenarios/custom")}
 groups = {g: [p.stem for p in sorted(d.glob("*.json"))] for g, d in GROUPS.items()}
 scenarios = {p.stem: load_scenario(p) for d in GROUPS.values() for p in sorted(d.glob("*.json"))}
 
@@ -115,15 +115,15 @@ def filter_compare(trials, filters, out, nis_out):
             print(f"{filt:<6} {name:<22} {ok:>5}/{trials} {np.mean([x['steps'] for x in res]):>7.1f} "
                   f"{np.median(r):>9.2f} {np.nanmedian(m):>8.2f}  ({len(r) - len(rmse[filt, name])} diverged)")
 
-    boxplot_rows(rmse, filters, out, ylabel="Position RMSE per trial [m] (log scale)",
-                 title="RMSE by filter and scenario", ymax=1e3)
+    boxplot_rows(rmse, filters, out, ylabel="RMSE [m]",
+                 title="RMSE", ymax=1e3)
 
     # A consistent filter has E[NIS] = 1 (scalar range measurement). The mean of n NIS values
     # then lies in chi2_n/n's 95% interval; n varies per trial, so use the median n for the band.
     n = int(np.median(n_meas))
     band = (chi2.ppf(0.025, n) / n, chi2.ppf(0.975, n) / n)
-    boxplot_rows(nis, filters, nis_out, ylabel="Mean NIS per trial (log scale)",
-                 title="NIS by filter and scenario",
+    boxplot_rows(nis, filters, nis_out, ylabel="Mean NIS",
+                 title="NIS",
                  ymax=1e4, ref=1.0, band=band)
     plt.show()
 
@@ -207,7 +207,7 @@ def param_sweep(trials, filters, out):
             lines["PF"].append(p := pooled(trials))
             row(f"pf N={N}", p)
         est.system.pf_particles = 5000
-        panels.append(("PF", "number of particles", PF_PARTICLES, lines))
+        panels.append(("PF", "particles", PF_PARTICLES, lines))
     if not panels:
         print("nothing to sweep: pass --filters ukf and/or pf")
         return
@@ -231,9 +231,8 @@ def param_sweep(trials, filters, out):
             ax.spines[sp].set_visible(False)
         if len(lines) > 1:
             ax.legend(frameon=False)
-    axes[0, 0].set_ylabel("Position RMSE per trial [m] (log scale)")
-    fig.suptitle(f"RMSE pooled over all {len(scenarios)} scenarios ({trials} seeds each): "
-                 "median, band = 25-75%")
+    axes[0, 0].set_ylabel("RMSE [m]")
+    fig.suptitle("Parameter sweep")
     fig.tight_layout()
     fig.savefig(out, dpi=150)
     print(f"saved {out}")

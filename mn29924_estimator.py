@@ -60,9 +60,9 @@ class SystemInfo:
     H: Callable
     Q: np.ndarray
     filter: str = "pf"
-    ukf_alpha: float = 1e-3
+    ukf_alpha: float = 1e-3 # params used for param sweeping experiments
     ukf_kappa: float = 0.0
-    pf_particles: int = 5000
+    pf_particles: int = 20000
 
 ### measurements ###
 def h(x, o):
@@ -250,7 +250,6 @@ def pf(observation, context, system:SystemInfo, r_floor=0.1):
         z, o = measurement["range"], measurement["sensor_position"]
         R = [measurement["range_noise_std"]**2 + r_floor**2]
 
-        # innovation & its covariance from the predicted particles (for NIS)
         Z = h(X, o)
         zhat = w @ Z
         nu = z - zhat
@@ -277,9 +276,10 @@ def pf(observation, context, system:SystemInfo, r_floor=0.1):
 
 ### main ###
 D = np.vstack((np.zeros((2,3)), np.eye(3)))
-Q = np.diag([0.05**2, 0.05**2, 0.02**2])
+Q = np.diag([0.15**2, 0.15**2, 0.06**2])
 
 system = SystemInfo(F, Gamma, D, H, Q)
+filters = {"ekf": ekf, "ukf": ukf, "pf": pf}
 
 def estimate(observation, context):
     # init context
@@ -293,7 +293,6 @@ def estimate(observation, context):
         }
     
     # run estimator
-    filters = {"ekf": ekf, "ukf": ukf, "pf": pf}
     x_hat, P, nu, S = filters[system.filter](observation, context, system)
 
     # update context
